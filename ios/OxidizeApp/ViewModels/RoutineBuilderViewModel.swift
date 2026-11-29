@@ -19,6 +19,7 @@ final class RoutineBuilderViewModel {
     var showSupersetPicker = false
     var supersetExerciseIdx: Int?
     var showDeleteConfirm = false
+    var saveError: String?
 
     // AI Wizard
     var showAIWizard = false
@@ -156,8 +157,11 @@ final class RoutineBuilderViewModel {
 
     // MARK: - Save / Delete
 
-    func saveRoutine() async {
+    /// Returns false, with `saveError` set, when the cloud did not accept the routine.
+    @discardableResult
+    func saveRoutine() async -> Bool {
         isSaving = true
+        defer { isSaving = false }
 
         let id = routineId ?? "routine_\(currentTimestamp())"
         let routine = SavedRoutine(
@@ -167,29 +171,35 @@ final class RoutineBuilderViewModel {
             focus: routineFocus,
             passes: passes,
             isActive: true,
-            createdAt: routineId != nil ? currentTimestamp() : currentTimestamp()
+            createdAt: currentTimestamp()
         )
 
         do {
-            // Deactivate others and save this as active
-            try await SupabaseService.shared.setActiveRoutine(id)
+            // Save first: if this fails the previously active routine is untouched.
             try await SupabaseService.shared.saveRoutine(routine)
+            routineId = id
+            try await SupabaseService.shared.setActiveRoutine(id)
             StorageService.shared.saveActiveRoutine(routine)
+            return true
         } catch {
             print("Save routine failed: \(error)")
+            saveError = "Rutinen kunde inte sparas. Kontrollera nätet och försök igen."
+            return false
         }
-
-        isSaving = false
     }
 
-    func deleteRoutine() async {
-        guard let id = routineId else { return }
+    @discardableResult
+    func deleteRoutine() async -> Bool {
+        guard let id = routineId else { return true }
 
         do {
             try await SupabaseService.shared.deleteRoutine(id)
             StorageService.shared.clearActiveRoutine()
+            return true
         } catch {
             print("Delete routine failed: \(error)")
+            saveError = "Rutinen kunde inte raderas. Kontrollera nätet och försök igen."
+            return false
         }
     }
 
