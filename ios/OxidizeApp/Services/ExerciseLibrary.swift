@@ -40,6 +40,49 @@ enum ExerciseLibrary {
         byName[name.trimmingCharacters(in: .whitespaces).lowercased()]
     }
 
+    private static func compact(_ text: String) -> String {
+        var key = text.lowercased().filter { $0.isLetter || $0.isNumber }
+        if key.hasSuffix("s") { key.removeLast() }
+        return key
+    }
+
+    private static let byCompactName: [String: LibraryExercise] = {
+        Dictionary(all.map { (compact($0.name), $0) }, uniquingKeysWith: { first, _ in first })
+    }()
+
+    /// Closest exercise for a name from an older routine or from the AI:
+    /// exact name, then ignoring spaces/plural ("Hammercurls"), then the top search hit ("Sidolyft").
+    static func bestMatch(name: String) -> LibraryExercise? {
+        if let alias = legacyNames[name.lowercased()], let item = find(name: alias) { return item }
+        return find(name: name) ?? byCompactName[compact(name)] ?? search(name, limit: 1).first
+    }
+
+    // Names used by the app's original routines and common short names, mapped to the database.
+    private static let legacyNames: [String: String] = [
+        "sidolyft": "Side Lateral Raise",
+        "utfallssteg": "Dumbbell Lunges",
+        "lunges": "Dumbbell Lunges",
+        "latsdrag": "Wide-Grip Lat Pulldown",
+        "lat pulldown": "Wide-Grip Lat Pulldown",
+        "sittande rodd": "Seated Cable Rows",
+        "facepulls": "Face Pull",
+        "hip thrusts": "Barbell Hip Thrust",
+        "hip thrust": "Barbell Hip Thrust",
+        "leg curls": "Lying Leg Curls",
+        "leg curl": "Lying Leg Curls",
+        "stående vadpress": "Standing Calf Raises",
+        "sittande vadpress": "Seated Calf Raise",
+        "dips": "Dips - Triceps Version",
+        "pull-ups": "Pullups",
+        "pull ups": "Pullups",
+        "chins": "Chin-Up",
+        "push-ups": "Pushups",
+        "barbell row": "Bent Over Barbell Row",
+        "bent over row": "Bent Over Barbell Row",
+        "overhead press": "Shoulder Press",
+        "squat": "Squats",
+    ]
+
     // The database only has English names. Swedish search words are translated,
     // longest first so that "marklyft" wins over "lyft".
     private static let swedishTerms: [(String, String)] = [
@@ -107,11 +150,11 @@ enum ExerciseLibrary {
         guard !words.isEmpty else { return [] }
         let phrase = words.joined(separator: " ")
 
-        func matches(_ haystack: String, _ word: String) -> Bool {
-            if haystack.contains(word) { return true }
-            // "deadlifts" should find "deadlift", and "pushup" should find "push-up"
-            if word.hasSuffix("s"), word.count > 3, haystack.contains(String(word.dropLast())) { return true }
-            return haystack.replacingOccurrences(of: "-", with: "").contains(word.replacingOccurrences(of: "-", with: ""))
+        // A search word must start a word in the name, so "row" finds "Rows" but not "Throw".
+        func matches(_ nameWords: [String], _ word: String) -> Bool {
+            var variants = [word, word.replacingOccurrences(of: "-", with: "")]
+            if word.hasSuffix("s"), word.count > 3 { variants.append(String(word.dropLast())) }
+            return nameWords.contains { nameWord in variants.contains { nameWord.hasPrefix($0) } }
         }
 
         func singular(_ text: String) -> String {
@@ -121,7 +164,16 @@ enum ExerciseLibrary {
         let scored: [(LibraryExercise, Int)] = all.compactMap { exercise in
             let name = exercise.name.lowercased()
             let haystack = name + " " + (exercise.equipment ?? "")
-            guard words.allSatisfy({ matches(haystack, $0) }) else { return nil }
+            // "chin-up" is searchable as "chin", "up", "chin-up" and "chinup"
+            var nameWords: [String] = []
+            for part in haystack.split(separator: " ").map(String.init) {
+                nameWords.append(part)
+                if part.contains("-") {
+                    nameWords.append(contentsOf: part.split(separator: "-").map(String.init))
+                    nameWords.append(part.replacingOccurrences(of: "-", with: ""))
+                }
+            }
+            guard words.allSatisfy({ matches(nameWords, $0) }) else { return nil }
 
             var score = name.count // shorter names are usually the basic variant
             if singular(name) == singular(phrase) { score -= 1000 }

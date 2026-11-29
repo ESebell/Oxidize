@@ -68,6 +68,9 @@ final class ExerciseLibraryTests: XCTestCase {
         XCTAssertEqual(ExerciseLibrary.search("deadlifts").first?.name, "Deadlift")
         XCTAssertTrue(ExerciseLibrary.search("hip thrust").contains { $0.name == "Barbell Hip Thrust" })
         XCTAssertTrue(ExerciseLibrary.search("xyzzy").isEmpty)
+        XCTAssertFalse(ExerciseLibrary.search("row").contains { $0.name.contains("Throw") })
+        XCTAssertTrue(ExerciseLibrary.search("chinup").contains { $0.name == "Chin-Up" })
+        XCTAssertTrue(ExerciseLibrary.search("pushup").contains { $0.name == "Pushups" })
     }
 
     func testBigFourNamesExistWithMusclesAndImages() {
@@ -84,5 +87,25 @@ final class ExerciseLibraryTests: XCTestCase {
         for muscle in muscles {
             XCTAssertNotNil(StatsEngine.parseMuscleGroup(muscle), muscle)
         }
+    }
+
+    func testOlderRoutineNamesStillFindPhotos() {
+        let expected = [
+            "Deadlifts": "Deadlift",
+            "Hammercurls": "Hammer Curls",
+            "Seated Cable Row": "Seated Cable Rows",
+            "Utfallssteg": "Dumbbell Lunges",
+            "Sidolyft": "Side Lateral Raise",
+            "Latsdrag": "Wide-Grip Lat Pulldown",
+            "Stående vadpress": "Standing Calf Raises",
+            "Dips": "Dips - Triceps Version",
+        ] as [String: String?]
+        for (old, name) in expected {
+            let match = ExerciseLibrary.bestMatch(name: old)
+            XCTAssertNotNil(match, old)
+            if let name { XCTAssertEqual(match?.name, name, old) }
+            print("MATCH \(old) -> \(match?.name ?? "-")")
+        }
+        XCTAssertNil(ExerciseLibrary.bestMatch(name: "Xyzzy"))
     }
 }
