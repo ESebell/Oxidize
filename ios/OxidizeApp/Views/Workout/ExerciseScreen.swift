@@ -9,10 +9,10 @@ struct ExerciseScreen: View {
     private var isSuperset: Bool { exercise?.exercise.isSuperset ?? false }
     private var targetDuration: Int { exercise?.exercise.durationSecs ?? 30 }
     private var exerciseName: String { exercise?.exercise.name ?? "" }
-    private var isDumbbell: Bool { ["Hammercurls", "Sidolyft"].contains(exerciseName) }
+    private var isDumbbell: Bool { exercise?.exercise.usesTwoDumbbells ?? false }
     private var photoURLs: [URL] { exercise?.exercise.libraryImageURLs ?? [] }
     @State private var showPhotos = false
-    private var isAlternating: Bool { ["Utfallssteg", "Dead Bug"].contains(exerciseName) }
+    private var isAlternating: Bool { exercise?.exercise.countsBothSides ?? false }
 
     var body: some View {
         ScrollView {

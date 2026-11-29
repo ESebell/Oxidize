@@ -108,4 +108,35 @@ final class ExerciseLibraryTests: XCTestCase {
         }
         XCTAssertNil(ExerciseLibrary.bestMatch(name: "Xyzzy"))
     }
+
+    func testEveryMuscleHasARegionOnTheMuscleMap() {
+        let mapped = Set((MusclePaths.parsedFront + MusclePaths.parsedBack).flatMap(\.muscles))
+        let muscles = Set(ExerciseLibrary.all.flatMap { $0.primary + $0.secondary })
+        for muscle in muscles {
+            XCTAssertTrue(mapped.contains(muscle.lowercased()), muscle)
+        }
+    }
+
+    func testCompoundLiftsCountTowardsTheRightMuscles() {
+        func primary(_ name: String) -> [String] { ExerciseLibrary.find(name: name)?.primary ?? [] }
+        func secondary(_ name: String) -> [String] { ExerciseLibrary.find(name: name)?.secondary ?? [] }
+
+        XCTAssertEqual(primary("Deadlift"), ["Erector spinae", "Gluteus maximus"])
+        XCTAssertEqual(primary("Squats"), ["Quadriceps femoris", "Gluteus maximus"])
+        XCTAssertEqual(primary("Romanian Deadlift"), ["Biceps femoris", "Gluteus maximus"])
+        XCTAssertEqual(primary("Bent Over Barbell Row"), ["Latissimus dorsi"])
+        XCTAssertEqual(primary("Seated Calf Raise"), ["Soleus"])
+        XCTAssertTrue(primary("Russian Twist").contains("Obliquus externus abdominis"))
+        XCTAssertFalse(secondary("Squats").contains("Gastrocnemius"))
+        XCTAssertFalse(secondary("Leg Press").contains("Gastrocnemius"))
+    }
+
+    func testWeightHintsFollowEquipment() {
+        XCTAssertTrue(Exercise.fromLibrary(ExerciseLibrary.find(name: "Hammer Curls")!, sets: 3, reps: "10").usesTwoDumbbells)
+        XCTAssertTrue(Exercise(name: "Sidolyft").usesTwoDumbbells)
+        XCTAssertFalse(Exercise.fromLibrary(ExerciseLibrary.find(name: "Bench Press")!, sets: 3, reps: "5").usesTwoDumbbells)
+        XCTAssertFalse(Exercise.fromLibrary(ExerciseLibrary.find(name: "One-Arm Dumbbell Row")!, sets: 3, reps: "10").usesTwoDumbbells)
+        XCTAssertTrue(Exercise(name: "Utfallssteg").countsBothSides)
+        XCTAssertFalse(Exercise(name: "Bench Press").countsBothSides)
+    }
 }
