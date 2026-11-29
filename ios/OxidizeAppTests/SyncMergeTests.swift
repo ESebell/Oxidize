@@ -50,3 +50,23 @@ final class SyncMergeTests: XCTestCase {
         )
     }
 }
+
+final class WgerSearchTests: XCTestCase {
+    func testSwedishTermsAreTranslated() {
+        XCTAssertEqual(WgerService.englishSearchTerm(for: " Marklyft "), "deadlift")
+        XCTAssertEqual(WgerService.englishSearchTerm(for: "Bench Press"), "Bench Press")
+    }
+
+    func testExerciseInfoDecodes() throws {
+        let json = #"{"results":[{"id":184,"translations":[{"name":"Kreuzheben","language":1},{"name":"Deadlifts","language":2}],"muscles":[{"id":12,"name":"Latissimus dorsi"}],"muscles_secondary":[{"id":8,"name":"Gluteus maximus"}],"equipment":[{"name":"Barbell"}],"images":[{"image":"https://example.com/a.jpg"}],"extra":1}]}"#
+        let page = try JSONDecoder().decode(WgerExerciseInfoPage.self, from: Data(json.utf8))
+        XCTAssertEqual(page.results.first?.englishName, "Deadlifts")
+        XCTAssertEqual(page.results.first?.musclesSecondary.first?.id, 8)
+    }
+
+    /// Hits the live Wger API: fails if they change the endpoint again.
+    func testLiveSearchFindsDeadlift() async throws {
+        let results = try await WgerService.searchExercises(query: "marklyft")
+        XCTAssertTrue(results.contains { $0.name == "Deadlifts" })
+    }
+}

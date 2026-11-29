@@ -13,6 +13,8 @@ struct ExerciseSearchSheet: View {
                     HStack {
                         TextField("Sök övning...", text: $vm.searchQuery)
                             .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit { Task { await vm.searchExercises() } }
                             .darkInputStyle()
 
                         Button {
@@ -33,6 +35,13 @@ struct ExerciseSearchSheet: View {
                     if vm.isSearching {
                         ProgressView()
                             .tint(Theme.accentA)
+                        Spacer()
+                    } else if let message = vm.searchMessage {
+                        Text(message)
+                            .font(.mono(size: 12))
+                            .foregroundStyle(Theme.fgSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding()
                         Spacer()
                     } else {
                         List(vm.searchResults) { exercise in

@@ -10,24 +10,35 @@ struct WgerExercise: Codable, Identifiable, Hashable {
     var equipment: String?
 }
 
-struct WgerSearchResponse: Codable {
-    var suggestions: [WgerSuggestion]
+// Response from /api/v2/exerciseinfo/?name__search=...
+struct WgerExerciseInfoPage: Decodable {
+    var results: [WgerExerciseInfoResult]
 }
 
-struct WgerSuggestion: Codable {
-    var data: WgerSuggestionData
-}
+struct WgerExerciseInfoResult: Decodable {
+    struct Translation: Decodable {
+        var name: String
+        var language: Int
+    }
+    struct Image: Decodable {
+        var image: String
+    }
 
-struct WgerSuggestionData: Codable {
     var id: Int
-    var baseId: Int
-    var name: String
-    var category: String?
-    var image: String?
+    var translations: [Translation]
+    var muscles: [WgerMuscle]
+    var musclesSecondary: [WgerMuscle]
+    var equipment: [WgerEquipment]
+    var images: [Image]
 
     enum CodingKeys: String, CodingKey {
-        case id, name, category, image
-        case baseId = "base_id"
+        case id, translations, muscles, equipment, images
+        case musclesSecondary = "muscles_secondary"
+    }
+
+    /// Wger language id 2 is English.
+    var englishName: String? {
+        translations.first { $0.language == 2 }?.name
     }
 }
 

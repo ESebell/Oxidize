@@ -12,6 +12,7 @@ final class RoutineBuilderViewModel {
     var selectedPassIdx = 0
     var searchQuery = ""
     var searchResults: [WgerExercise] = []
+    var searchMessage: String?
     var isSearching = false
     var showExerciseSearch = false
     var addingToFinishers = false
@@ -144,9 +145,18 @@ final class RoutineBuilderViewModel {
     // MARK: - Search
 
     func searchExercises() async {
-        guard !searchQuery.isEmpty else { searchResults = []; return }
+        guard !searchQuery.isEmpty else { searchResults = []; searchMessage = nil; return }
         isSearching = true
-        searchResults = (try? await WgerService.searchExercises(query: searchQuery)) ?? []
+        searchMessage = nil
+        do {
+            searchResults = try await WgerService.searchExercises(query: searchQuery)
+            if searchResults.isEmpty {
+                searchMessage = "Inga övningar hittades. Prova det engelska namnet."
+            }
+        } catch {
+            searchResults = []
+            searchMessage = "Övningsdatabasen kunde inte nås. Försök igen."
+        }
         isSearching = false
     }
 

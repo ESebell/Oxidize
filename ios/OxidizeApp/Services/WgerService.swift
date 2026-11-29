@@ -93,48 +93,76 @@ enum WgerService {
         return (primary, secondary)
     }
 
+    // Wger has no Swedish names, so common Swedish search words are translated first.
+    private static let swedishSearchTerms: [String: String] = [
+        "marklyft": "deadlift",
+        "knäböj": "squat",
+        "bänkpress": "bench press",
+        "axelpress": "shoulder press",
+        "militärpress": "military press",
+        "utfall": "lunge",
+        "utfallssteg": "lunge",
+        "rodd": "row",
+        "latsdrag": "lat pulldown",
+        "sidolyft": "lateral raise",
+        "bicepscurl": "biceps curl",
+        "hantelcurl": "dumbbell curl",
+        "benpress": "leg press",
+        "bencurl": "leg curl",
+        "benspark": "leg extension",
+        "vadpress": "calf raise",
+        "tåhävning": "calf raise",
+        "armhävning": "push up",
+        "armhävningar": "push up",
+        "plankan": "plank",
+        "situps": "sit up",
+        "höftlyft": "hip thrust",
+        "ryggresning": "hyperextension",
+        "chins": "chin up",
+    ]
+
+    static func englishSearchTerm(for query: String) -> String {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return swedishSearchTerms[trimmed.lowercased()] ?? trimmed
+    }
+
+    /// Searches Wger's exerciseinfo endpoint (the old /exercise/search/ endpoint was removed).
+    /// Muscles, equipment and image come back in the same response.
+    private static func searchInfo(term: String, limit: Int) async throws -> [WgerExerciseInfoResult] {
+        var components = URLComponents(string: "https://wger.de/api/v2/exerciseinfo/")!
+        components.queryItems = [
+            URLQueryItem(name: "name__search", value: term),
+            URLQueryItem(name: "language__code", value: "en"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw OxidizeError.httpError((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return try JSONDecoder().decode(WgerExerciseInfoPage.self, from: data).results
+    }
+
     static func searchExercises(query: String) async throws -> [WgerExercise] {
-        guard !query.isEmpty else { return [] }
+        let term = englishSearchTerm(for: query)
+        guard !term.isEmpty else { return [] }
 
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-        let url = URL(string: "https://wger.de/api/v2/exercise/search/?language=2&term=\(encoded)")!
-
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WgerSearchResponse.self, from: data)
-
-        let suggestions = Array(response.suggestions.prefix(10))
-
-        // Fetch exerciseinfo for each result concurrently to get actual muscles
-        return await withTaskGroup(of: WgerExercise?.self) { group in
-            for suggestion in suggestions {
-                let d = suggestion.data
-                group.addTask {
-                    var imageUrl = d.image
-                    if let img = imageUrl, !img.hasPrefix("http") {
-                        imageUrl = "https://wger.de\(img)"
-                    }
-
-                    // Fetch muscles from exerciseinfo + apply overrides
-                    let raw = await fetchMuscles(baseId: d.baseId)
-                    let (primary, secondary) = applyOverrides(name: d.name, primary: raw.primary, secondary: raw.secondary)
-
-                    return WgerExercise(
-                        id: d.id,
-                        baseId: d.baseId,
-                        name: d.name,
-                        primaryMuscles: primary,
-                        secondaryMuscles: secondary,
-                        imageUrl: imageUrl,
-                        equipment: nil
-                    )
-                }
-            }
-
-            var results: [WgerExercise] = []
-            for await exercise in group {
-                if let ex = exercise { results.append(ex) }
-            }
-            return results
+        return try await searchInfo(term: term, limit: 20).compactMap { info in
+            guard let name = info.englishName else { return nil }
+            let (primary, secondary) = applyOverrides(
+                name: name,
+                primary: info.muscles.map { muscleName(for: $0.id) },
+                secondary: info.musclesSecondary.map { muscleName(for: $0.id) }
+            )
+            return WgerExercise(
+                id: info.id,
+                baseId: info.id,
+                name: name,
+                primaryMuscles: primary,
+                secondaryMuscles: secondary,
+                imageUrl: info.images.first?.image,
+                equipment: info.equipment.first?.name
+            )
         }
     }
 
@@ -179,21 +207,19 @@ enum WgerService {
 
         // Check alias first
         let searchName = nameAliases[exerciseName.lowercased()] ?? exerciseName
-        let encoded = searchName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? searchName
-        let url = URL(string: "https://wger.de/api/v2/exercise/search/?language=2&term=\(encoded)")!
 
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let response = try JSONDecoder().decode(WgerSearchResponse.self, from: data)
-
             // Exact name match only (case-insensitive)
-            guard let match = response.suggestions.first(where: {
-                $0.data.name.lowercased() == searchName.lowercased()
-            }) else { return nil }
+            guard let match = try await searchInfo(term: searchName, limit: 20).first(where: {
+                $0.englishName?.lowercased() == searchName.lowercased()
+            }), let name = match.englishName else { return nil }
 
-            let raw = await fetchMuscles(baseId: match.data.baseId)
-            let (primary, secondary) = applyOverrides(name: match.data.name, primary: raw.primary, secondary: raw.secondary)
-            return primary.isEmpty ? nil : (match.data.baseId, primary, secondary)
+            let (primary, secondary) = applyOverrides(
+                name: name,
+                primary: match.muscles.map { muscleName(for: $0.id) },
+                secondary: match.musclesSecondary.map { muscleName(for: $0.id) }
+            )
+            return primary.isEmpty ? nil : (match.id, primary, secondary)
         } catch {
             return nil
         }
