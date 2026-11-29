@@ -4,6 +4,30 @@ struct PassEditorView: View {
     @Bindable var vm: RoutineBuilderViewModel
     let passIdx: Int
 
+    // Rows are tied to the exercise itself, not its position, so a row that is
+    // removed or shifted can never read or write another exercise's data.
+    private var pass: Pass? { vm.passes.indices.contains(passIdx) ? vm.passes[passIdx] : nil }
+    private var exercises: [Exercise] { pass?.exercises ?? [] }
+    private var finishers: [Exercise] { pass?.finishers ?? [] }
+
+    private func index(of exercise: Exercise, isFinisher: Bool) -> Int? {
+        (isFinisher ? finishers : exercises).firstIndex { $0.id == exercise.id }
+    }
+
+    private func binding(for exercise: Exercise, isFinisher: Bool) -> Binding<Exercise> {
+        Binding(
+            get: {
+                guard let i = index(of: exercise, isFinisher: isFinisher) else { return exercise }
+                return isFinisher ? vm.passes[passIdx].finishers[i] : vm.passes[passIdx].exercises[i]
+            },
+            set: { newValue in
+                guard let i = index(of: exercise, isFinisher: isFinisher) else { return }
+                if isFinisher { vm.passes[passIdx].finishers[i] = newValue }
+                else { vm.passes[passIdx].exercises[i] = newValue }
+            }
+        )
+    }
+
     var body: some View {
         List {
             // Pass description
@@ -13,8 +37,8 @@ struct PassEditorView: View {
                         .font(.mono(size: 13))
                         .foregroundStyle(Theme.fgSecondary)
                     TextField("Max 8 tecken", text: Binding(
-                        get: { vm.passes[passIdx].name },
-                        set: { vm.passes[passIdx].name = String($0.prefix(8)) }
+                        get: { pass?.name ?? "" },
+                        set: { if pass != nil { vm.passes[passIdx].name = String($0.prefix(8)) } }
                     ))
                     .font(.mono(size: 13))
                     .foregroundStyle(Theme.fgPrimary)
@@ -25,8 +49,8 @@ struct PassEditorView: View {
                         .font(.mono(size: 13))
                         .foregroundStyle(Theme.fgSecondary)
                     TextField("T.ex. Rygg · Axlar", text: Binding(
-                        get: { vm.passes[passIdx].description },
-                        set: { vm.passes[passIdx].description = $0 }
+                        get: { pass?.description ?? "" },
+                        set: { if pass != nil { vm.passes[passIdx].description = $0 } }
                     ))
                     .font(.mono(size: 13))
                     .foregroundStyle(Theme.fgPrimary)
@@ -36,18 +60,21 @@ struct PassEditorView: View {
 
             // Exercises
             Section {
-                ForEach(vm.passes[passIdx].exercises.indices, id: \.self) { index in
+                ForEach(exercises) { exercise in
                     ExerciseRowView(
-                        exercise: $vm.passes[passIdx].exercises[index],
+                        exercise: binding(for: exercise, isFinisher: false),
                         isFinisher: false,
                         onRemove: {
+                            guard let index = index(of: exercise, isFinisher: false) else { return }
                             vm.removeExercise(passIdx: passIdx, exerciseIdx: index, isFinisher: false)
                         },
                         onSuperset: {
+                            guard let index = index(of: exercise, isFinisher: false) else { return }
                             vm.supersetExerciseIdx = index
                             vm.showSupersetPicker = true
                         },
                         onUnlinkSuperset: {
+                            guard let index = index(of: exercise, isFinisher: false) else { return }
                             vm.unlinkSuperset(exerciseIdx: index)
                         }
                     )
@@ -77,11 +104,12 @@ struct PassEditorView: View {
 
             // Finishers
             Section {
-                ForEach(vm.passes[passIdx].finishers.indices, id: \.self) { index in
+                ForEach(finishers) { exercise in
                     ExerciseRowView(
-                        exercise: $vm.passes[passIdx].finishers[index],
+                        exercise: binding(for: exercise, isFinisher: true),
                         isFinisher: true,
                         onRemove: {
+                            guard let index = index(of: exercise, isFinisher: true) else { return }
                             vm.removeExercise(passIdx: passIdx, exerciseIdx: index, isFinisher: true)
                         }
                     )

@@ -469,7 +469,8 @@ final class SupabaseService {
             deactivateRequest.setValue(value, forHTTPHeaderField: key)
         }
         deactivateRequest.httpBody = try JSONSerialization.data(withJSONObject: ["is_active": false])
-        let (_, _) = try await URLSession.shared.data(for: deactivateRequest)
+        let (_, deactivateResponse) = try await URLSession.shared.data(for: deactivateRequest)
+        try Self.requireSuccess(deactivateResponse)
 
         // Activate selected
         var activateRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/routines?id=eq.\(routineId)&user_id=eq.\(userId)")!)
@@ -478,7 +479,14 @@ final class SupabaseService {
             activateRequest.setValue(value, forHTTPHeaderField: key)
         }
         activateRequest.httpBody = try JSONSerialization.data(withJSONObject: ["is_active": true])
-        let (_, _) = try await URLSession.shared.data(for: activateRequest)
+        let (_, activateResponse) = try await URLSession.shared.data(for: activateRequest)
+        try Self.requireSuccess(activateResponse)
+    }
+
+    private static func requireSuccess(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw OxidizeError.httpError((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
     }
 
     func deleteRoutine(_ routineId: String) async throws {

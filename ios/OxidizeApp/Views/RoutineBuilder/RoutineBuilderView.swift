@@ -92,8 +92,7 @@ struct RoutineBuilderView: View {
 
                     Button {
                         Task {
-                            await vm.saveRoutine()
-                            path.removeLast()
+                            if await vm.saveRoutine() { path.removeLast() }
                         }
                     } label: {
                         if vm.isSaving {
@@ -136,10 +135,17 @@ struct RoutineBuilderView: View {
             Button("Avbryt", role: .cancel) {}
             Button("Radera", role: .destructive) {
                 Task {
-                    await vm.deleteRoutine()
-                    path.removeLast()
+                    if await vm.deleteRoutine() { path.removeLast() }
                 }
             }
+        }
+        .alert("Det gick inte", isPresented: Binding(
+            get: { vm.saveError != nil },
+            set: { if !$0 { vm.saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(vm.saveError ?? "")
         }
     }
 }
