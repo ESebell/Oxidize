@@ -11,28 +11,20 @@ struct ExerciseSearchSheet: View {
 
                 VStack {
                     HStack {
-                        TextField("Sök övning...", text: $vm.searchQuery)
+                        TextField("Sök övning, t.ex. marklyft", text: $vm.searchQuery)
                             .autocorrectionDisabled()
+                            .submitLabel(.search)
                             .darkInputStyle()
-
-                        Button {
-                            Task { await vm.searchExercises() }
-                        } label: {
-                            Text("SÖK")
-                                .font(.mono(size: 12, weight: .bold))
-                                .tracking(1)
-                                .foregroundStyle(Theme.bgPrimary)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
-                                .background(Theme.accentA)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
+                            .onChange(of: vm.searchQuery) { vm.searchExercises() }
                     }
                     .padding()
 
-                    if vm.isSearching {
-                        ProgressView()
-                            .tint(Theme.accentA)
+                    if let message = vm.searchMessage {
+                        Text(message)
+                            .font(.mono(size: 12))
+                            .foregroundStyle(Theme.fgSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding()
                         Spacer()
                     } else {
                         List(vm.searchResults) { exercise in
@@ -40,13 +32,26 @@ struct ExerciseSearchSheet: View {
                                 vm.addExercise(from: exercise)
                                 dismiss()
                             } label: {
+                                HStack(spacing: 12) {
+                                    if let thumbnail = exercise.imageURLs.first {
+                                        AsyncImage(url: thumbnail) { phase in
+                                            if let image = phase.image {
+                                                image.resizable().scaledToFill()
+                                            } else {
+                                                Theme.bgPrimary
+                                            }
+                                        }
+                                        .frame(width: 72, height: 48)
+                                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                                    }
+
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(exercise.name)
                                         .font(.mono(size: 14, weight: .bold))
                                         .foregroundStyle(Theme.fgPrimary)
 
-                                    if !exercise.primaryMuscles.isEmpty {
-                                        Text(exercise.primaryMuscles.joined(separator: ", "))
+                                    if !exercise.primary.isEmpty {
+                                        Text(exercise.primary.joined(separator: ", "))
                                             .font(.mono(size: 11))
                                             .foregroundStyle(Theme.fgSecondary)
                                     }
@@ -56,6 +61,7 @@ struct ExerciseSearchSheet: View {
                                             .font(.mono(size: 11))
                                             .foregroundStyle(Theme.fgMuted)
                                     }
+                                }
                                 }
                             }
                             .listRowBackground(Theme.bgCard)

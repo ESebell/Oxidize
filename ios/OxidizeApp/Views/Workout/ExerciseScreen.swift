@@ -53,6 +53,11 @@ struct ExerciseScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
 
+                if let urls = exercise?.exercise.libraryImageURLs, !urls.isEmpty {
+                    ExerciseImageView(urls: urls)
+                        .padding(.horizontal, 32)
+                }
+
                 // Exercise name
                 Text(exerciseName.uppercased())
                     .font(.mono(size: 24, weight: .bold))

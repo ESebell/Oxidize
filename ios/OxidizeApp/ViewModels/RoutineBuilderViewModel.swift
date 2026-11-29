@@ -11,7 +11,8 @@ final class RoutineBuilderViewModel {
     var isSaving = false
     var selectedPassIdx = 0
     var searchQuery = ""
-    var searchResults: [WgerExercise] = []
+    var searchResults: [LibraryExercise] = []
+    var searchMessage: String?
     var isSearching = false
     var showExerciseSearch = false
     var addingToFinishers = false
@@ -73,17 +74,8 @@ final class RoutineBuilderViewModel {
 
     // MARK: - Exercise management
 
-    func addExercise(from wger: WgerExercise) {
-        let exercise = Exercise.fromWger(
-            name: wger.name,
-            sets: 3,
-            reps: "8-12",
-            primaryMuscles: wger.primaryMuscles,
-            secondaryMuscles: wger.secondaryMuscles,
-            imageUrl: wger.imageUrl,
-            equipment: wger.equipment,
-            wgerId: wger.baseId
-        )
+    func addExercise(from item: LibraryExercise) {
+        let exercise = Exercise.fromLibrary(item, sets: 3, reps: "8-12")
 
         if addingToFinishers {
             var modified = exercise
@@ -143,11 +135,12 @@ final class RoutineBuilderViewModel {
 
     // MARK: - Search
 
-    func searchExercises() async {
-        guard !searchQuery.isEmpty else { searchResults = []; return }
-        isSearching = true
-        searchResults = (try? await WgerService.searchExercises(query: searchQuery)) ?? []
-        isSearching = false
+    /// Instant: the exercise database is bundled with the app.
+    func searchExercises() {
+        let query = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { searchResults = []; searchMessage = nil; return }
+        searchResults = ExerciseLibrary.search(query)
+        searchMessage = searchResults.isEmpty ? "Inga övningar hittades. Prova ett annat ord eller det engelska namnet." : nil
     }
 
     // MARK: - Save / Delete
@@ -212,21 +205,19 @@ final class RoutineBuilderViewModel {
                 bodyweight: bw
             )
 
-            // Enrich with Wger data (overrides AI data if match found, keeps it otherwise)
+            // Use the bundled database's muscles when the AI's exercise name matches exactly.
             var enrichedPasses = generatedPasses
             for pi in enrichedPasses.indices {
                 for ei in enrichedPasses[pi].exercises.indices {
-                    if let result = await WgerService.lookupByName(exerciseName: enrichedPasses[pi].exercises[ei].name) {
-                        enrichedPasses[pi].exercises[ei].wgerId = result.baseId
-                        enrichedPasses[pi].exercises[ei].primaryMuscles = result.primary
-                        enrichedPasses[pi].exercises[ei].secondaryMuscles = result.secondary
+                    if let item = ExerciseLibrary.find(name: enrichedPasses[pi].exercises[ei].name), !item.primary.isEmpty {
+                        enrichedPasses[pi].exercises[ei].primaryMuscles = item.primary
+                        enrichedPasses[pi].exercises[ei].secondaryMuscles = item.secondary
                     }
                 }
                 for ei in enrichedPasses[pi].finishers.indices {
-                    if let result = await WgerService.lookupByName(exerciseName: enrichedPasses[pi].finishers[ei].name) {
-                        enrichedPasses[pi].finishers[ei].wgerId = result.baseId
-                        enrichedPasses[pi].finishers[ei].primaryMuscles = result.primary
-                        enrichedPasses[pi].finishers[ei].secondaryMuscles = result.secondary
+                    if let item = ExerciseLibrary.find(name: enrichedPasses[pi].finishers[ei].name), !item.primary.isEmpty {
+                        enrichedPasses[pi].finishers[ei].primaryMuscles = item.primary
+                        enrichedPasses[pi].finishers[ei].secondaryMuscles = item.secondary
                     }
                 }
             }

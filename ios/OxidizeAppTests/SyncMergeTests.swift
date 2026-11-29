@@ -50,3 +50,39 @@ final class SyncMergeTests: XCTestCase {
         )
     }
 }
+
+final class ExerciseLibraryTests: XCTestCase {
+    func testLibraryLoads() {
+        XCTAssertGreaterThan(ExerciseLibrary.all.count, 700)
+    }
+
+    func testSwedishSearchFindsBasicLifts() {
+        XCTAssertEqual(ExerciseLibrary.search("marklyft").first?.name, "Deadlift")
+        XCTAssertEqual(ExerciseLibrary.search("Bänkpress").first?.name, "Bench Press")
+        XCTAssertEqual(ExerciseLibrary.search("knäböj").first?.name, "Squats")
+        XCTAssertFalse(ExerciseLibrary.search("hantelpress").isEmpty)
+        XCTAssertFalse(ExerciseLibrary.search("lutande hantelpress").isEmpty)
+    }
+
+    func testEnglishSearchAndPlural() {
+        XCTAssertEqual(ExerciseLibrary.search("deadlifts").first?.name, "Deadlift")
+        XCTAssertTrue(ExerciseLibrary.search("hip thrust").contains { $0.name == "Barbell Hip Thrust" })
+        XCTAssertTrue(ExerciseLibrary.search("xyzzy").isEmpty)
+    }
+
+    func testBigFourNamesExistWithMusclesAndImages() {
+        for name in BIG_FOUR {
+            let item = ExerciseLibrary.find(name: name)
+            XCTAssertNotNil(item, name)
+            XCTAssertFalse(item?.primary.isEmpty ?? true, name)
+            XCTAssertEqual(item?.imageURLs.count, 2, name)
+        }
+    }
+
+    func testEveryMuscleIsKnownToStatistics() {
+        let muscles = Set(ExerciseLibrary.all.flatMap { $0.primary + $0.secondary })
+        for muscle in muscles {
+            XCTAssertNotNil(StatsEngine.parseMuscleGroup(muscle), muscle)
+        }
+    }
+}
