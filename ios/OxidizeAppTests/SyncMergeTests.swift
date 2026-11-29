@@ -51,22 +51,38 @@ final class SyncMergeTests: XCTestCase {
     }
 }
 
-final class WgerSearchTests: XCTestCase {
-    func testSwedishTermsAreTranslated() {
-        XCTAssertEqual(WgerService.englishSearchTerm(for: " Marklyft "), "deadlift")
-        XCTAssertEqual(WgerService.englishSearchTerm(for: "Bench Press"), "Bench Press")
+final class ExerciseLibraryTests: XCTestCase {
+    func testLibraryLoads() {
+        XCTAssertGreaterThan(ExerciseLibrary.all.count, 700)
     }
 
-    func testExerciseInfoDecodes() throws {
-        let json = #"{"results":[{"id":184,"translations":[{"name":"Kreuzheben","language":1},{"name":"Deadlifts","language":2}],"muscles":[{"id":12,"name":"Latissimus dorsi"}],"muscles_secondary":[{"id":8,"name":"Gluteus maximus"}],"equipment":[{"name":"Barbell"}],"images":[{"image":"https://example.com/a.jpg"}],"extra":1}]}"#
-        let page = try JSONDecoder().decode(WgerExerciseInfoPage.self, from: Data(json.utf8))
-        XCTAssertEqual(page.results.first?.englishName, "Deadlifts")
-        XCTAssertEqual(page.results.first?.musclesSecondary.first?.id, 8)
+    func testSwedishSearchFindsBasicLifts() {
+        XCTAssertEqual(ExerciseLibrary.search("marklyft").first?.name, "Deadlift")
+        XCTAssertEqual(ExerciseLibrary.search("Bänkpress").first?.name, "Bench Press")
+        XCTAssertEqual(ExerciseLibrary.search("knäböj").first?.name, "Squats")
+        XCTAssertFalse(ExerciseLibrary.search("hantelpress").isEmpty)
+        XCTAssertFalse(ExerciseLibrary.search("lutande hantelpress").isEmpty)
     }
 
-    /// Hits the live Wger API: fails if they change the endpoint again.
-    func testLiveSearchFindsDeadlift() async throws {
-        let results = try await WgerService.searchExercises(query: "marklyft")
-        XCTAssertTrue(results.contains { $0.name == "Deadlifts" })
+    func testEnglishSearchAndPlural() {
+        XCTAssertEqual(ExerciseLibrary.search("deadlifts").first?.name, "Deadlift")
+        XCTAssertTrue(ExerciseLibrary.search("hip thrust").contains { $0.name == "Barbell Hip Thrust" })
+        XCTAssertTrue(ExerciseLibrary.search("xyzzy").isEmpty)
+    }
+
+    func testBigFourNamesExistWithMusclesAndImages() {
+        for name in BIG_FOUR {
+            let item = ExerciseLibrary.find(name: name)
+            XCTAssertNotNil(item, name)
+            XCTAssertFalse(item?.primary.isEmpty ?? true, name)
+            XCTAssertEqual(item?.imageURLs.count, 2, name)
+        }
+    }
+
+    func testEveryMuscleIsKnownToStatistics() {
+        let muscles = Set(ExerciseLibrary.all.flatMap { $0.primary + $0.secondary })
+        for muscle in muscles {
+            XCTAssertNotNil(StatsEngine.parseMuscleGroup(muscle), muscle)
+        }
     }
 }

@@ -14,7 +14,7 @@ struct Exercise: Codable, Hashable, Identifiable {
     var secondaryMuscles: [String] = []
     var imageUrl: String?
     var equipment: String?
-    var wgerId: Int?
+    var wgerId: Int? // legacy: id in the Wger database used before the bundled library
 
     enum CodingKeys: String, CodingKey {
         case name, sets, equipment
@@ -79,8 +79,12 @@ struct Exercise: Codable, Hashable, Identifiable {
         Exercise(name: name, sets: sets, repsTarget: "\(duration) sek", isBodyweight: true, durationSecs: duration)
     }
 
-    static func fromWger(name: String, sets: Int, reps: String, primaryMuscles: [String], secondaryMuscles: [String], imageUrl: String?, equipment: String?, wgerId: Int) -> Exercise {
-        Exercise(name: name, sets: sets, repsTarget: reps, primaryMuscles: primaryMuscles, secondaryMuscles: secondaryMuscles, imageUrl: imageUrl, equipment: equipment, wgerId: wgerId)
+    static func fromLibrary(_ item: LibraryExercise, sets: Int, reps: String) -> Exercise {
+        Exercise(
+            name: item.name, sets: sets, repsTarget: reps,
+            primaryMuscles: item.primary, secondaryMuscles: item.secondary,
+            imageUrl: item.imageURLs.first?.absoluteString, equipment: item.equipment
+        )
     }
 }
 
