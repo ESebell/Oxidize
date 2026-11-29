@@ -88,6 +88,23 @@ struct Exercise: Codable, Hashable, Identifiable {
     }
 }
 
+extension Exercise {
+    /// Two dumbbells are logged as their combined weight.
+    var usesTwoDumbbells: Bool {
+        let lower = name.lowercased()
+        if ["hammercurls", "sidolyft"].contains(lower) { return true } // names from the original routines
+        let kind = equipment ?? ExerciseLibrary.bestMatch(name: name)?.equipment
+        guard kind == "dumbbell" else { return false }
+        return !["one-arm", "one arm", "single", "alternat"].contains { lower.contains($0) }
+    }
+
+    /// Reps are logged as the total for both sides.
+    var countsBothSides: Bool {
+        let lower = name.lowercased()
+        return ["utfallssteg", "dead bug"].contains(lower) || lower.contains("alternat") || lower.contains("lunge")
+    }
+}
+
 struct SetRecord: Codable, Hashable {
     var weight: Double
     var reps: Int

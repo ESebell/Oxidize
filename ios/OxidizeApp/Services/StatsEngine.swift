@@ -56,47 +56,37 @@ enum StatsEngine {
     // MARK: - Muscle Groups
 
     /// Maps muscle names to MuscleGroup.
-    /// Handles: Wger Latin names (exerciseinfo), English names, Swedish category names (legacy data)
+    /// Handles the anatomical names the exercise library and the AI use, plus plain English
+    /// and Swedish category names found in older data.
     static func parseMuscleGroup(_ name: String) -> MuscleGroup? {
         let n = name.lowercased()
         switch n {
-        // Chest — Wger: "Pectoralis major" (id 4)
         case "pectoralis major", "chest", "bröst":
             return .chest
-        // Back — Wger: "Latissimus dorsi" (id 12), "Trapezius" (id 9), "Serratus anterior" (id 3)
-        // + "Erector spinae" (manual override, not in Wger)
         case "latissimus dorsi", "trapezius", "serratus anterior", "erector spinae",
              "back", "lats", "rygg":
             return .back
-        // Shoulders — Wger: "Anterior deltoid" (id 2)
         case "anterior deltoid", "posterior deltoid", "lateral deltoid",
              "shoulders", "deltoids", "delts", "axlar":
             return .shoulders
-        // Biceps — Wger: "Biceps brachii" (id 1), "Brachialis" (id 13)
         case "biceps brachii", "brachialis",
              "biceps", "bicep":
             return .biceps
-        // Triceps — Wger: "Triceps brachii" (id 5)
         case "triceps brachii",
              "triceps", "tricep":
             return .triceps
-        // Quads — Wger: "Quadriceps femoris" (id 10)
         case "quadriceps femoris",
              "quads", "quadriceps", "legs", "ben":
             return .quads
-        // Hamstrings — Wger: "Biceps femoris" (id 11)
         case "biceps femoris",
              "hamstrings", "hamstring":
             return .hamstrings
-        // Glutes — Wger: "Gluteus maximus" (id 8)
         case "gluteus maximus", "gluteus medius",
              "glutes", "gluteals", "rumpa":
             return .glutes
-        // Calves — Wger: "Gastrocnemius" (id 7), "Soleus" (id 15)
         case "gastrocnemius", "soleus",
              "calves", "calf", "vader":
             return .calves
-        // Core — Wger: "Rectus abdominis" (id 6), "Obliquus externus abdominis" (id 14)
         case "rectus abdominis", "obliquus externus abdominis",
              "core", "abs", "abdominals", "obliques", "mage", "magmuskler":
             return .core
@@ -132,7 +122,7 @@ enum StatsEngine {
         return result
     }
 
-    /// Per-muscle weekly sets using exact Wger muscle names (lowercased).
+    /// Per-muscle weekly sets keyed by lowercased anatomical muscle name (as in MusclePaths).
     /// Primary muscles get full set count, secondary get 1 per exercise.
     static func calculateWeeklyMuscleDetail(db: Database, days: Int64 = 7) -> [String: Int] {
         let cutoff = currentTimestamp() - (days * 86400)
