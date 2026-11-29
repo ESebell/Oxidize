@@ -34,7 +34,18 @@ REGLER:
 - primary_muscles och secondary_muscles: OBLIGATORISKT för varje övning. Använd dessa muskelnamn: Biceps brachii, Anterior deltoid, Serratus anterior, Pectoralis major, Triceps brachii, Rectus abdominis, Gastrocnemius, Gluteus maximus, Trapezius, Quadriceps femoris, Biceps femoris, Latissimus dorsi, Brachialis, Obliquus externus abdominis, Soleus, Erector spinae
 - Svara BARA med JSON, ingen annan text`;
 
-const client = new Anthropic(); // läser ANTHROPIC_API_KEY
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+
+// Funktionen går att nå med bara den publika nyckeln, så inloggningen kontrolleras här.
+async function isLoggedIn(req: Request): Promise<boolean> {
+  const authorization = req.headers.get("Authorization");
+  const apikey = req.headers.get("apikey");
+  if (!SUPABASE_URL || !authorization || !apikey) return false;
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { Authorization: authorization, apikey },
+  });
+  return res.ok;
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -45,6 +56,11 @@ function json(body: unknown, status = 200): Response {
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Endast POST" }, 405);
+  if (!(await isLoggedIn(req))) return json({ error: "Inte inloggad" }, 401);
+
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!apiKey) return json({ error: "Servern saknar ANTHROPIC_API_KEY" }, 503);
+  const client = new Anthropic({ apiKey });
 
   let prompt: unknown;
   try {
@@ -88,6 +104,6 @@ Deno.serve(async (req) => {
       return json({ error: "AI-tjänsten svarade med ett fel" }, 502);
     }
     console.error("Unexpected error", error);
-    return json({ error: "Oväntat fel" }, 500);
+    return json({ error: "Oväntat fel", detail: error instanceof Error ? error.name : "okänt" }, 500);
   }
 });
