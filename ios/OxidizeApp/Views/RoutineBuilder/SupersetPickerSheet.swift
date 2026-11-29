@@ -11,7 +11,7 @@ struct SupersetPickerSheet: View {
                 Theme.bgPrimary.ignoresSafeArea()
 
                 List {
-                    let exercises = vm.passes[passIdx].exercises
+                    let exercises = vm.passes.indices.contains(passIdx) ? vm.passes[passIdx].exercises : []
                     ForEach(Array(exercises.enumerated()), id: \.offset) { index, exercise in
                         if index != vm.supersetExerciseIdx && !exercise.isSuperset {
                             Button {

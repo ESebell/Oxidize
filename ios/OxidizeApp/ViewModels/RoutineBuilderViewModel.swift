@@ -88,9 +88,12 @@ final class RoutineBuilderViewModel {
     }
 
     func removeExercise(passIdx: Int, exerciseIdx: Int, isFinisher: Bool) {
+        guard passes.indices.contains(passIdx) else { return }
         if isFinisher {
+            guard passes[passIdx].finishers.indices.contains(exerciseIdx) else { return }
             passes[passIdx].finishers.remove(at: exerciseIdx)
         } else {
+            guard passes[passIdx].exercises.indices.contains(exerciseIdx) else { return }
             let name = passes[passIdx].exercises[exerciseIdx].name
             // Unlink superset partner if exists
             for i in passes[passIdx].exercises.indices {
@@ -105,6 +108,12 @@ final class RoutineBuilderViewModel {
     }
 
     func linkSuperset(exerciseIdx: Int, partnerIdx: Int) {
+        guard passes.indices.contains(selectedPassIdx), exerciseIdx != partnerIdx,
+              passes[selectedPassIdx].exercises.indices.contains(exerciseIdx),
+              passes[selectedPassIdx].exercises.indices.contains(partnerIdx) else {
+            showSupersetPicker = false
+            return
+        }
         let name1 = passes[selectedPassIdx].exercises[exerciseIdx].name
         let name2 = passes[selectedPassIdx].exercises[partnerIdx].name
 
@@ -118,6 +127,8 @@ final class RoutineBuilderViewModel {
     }
 
     func unlinkSuperset(exerciseIdx: Int) {
+        guard passes.indices.contains(selectedPassIdx),
+              passes[selectedPassIdx].exercises.indices.contains(exerciseIdx) else { return }
         let partnerName = passes[selectedPassIdx].exercises[exerciseIdx].supersetWith
 
         passes[selectedPassIdx].exercises[exerciseIdx].isSuperset = false

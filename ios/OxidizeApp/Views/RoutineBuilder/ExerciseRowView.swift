@@ -11,7 +11,7 @@ struct ExerciseRowView: View {
     @State private var repsText: String = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             // Row 1: Name + remove button
             HStack {
                 Text(exercise.name)
@@ -26,6 +26,8 @@ struct ExerciseRowView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Theme.fgMuted)
+                            .frame(width: 32, height: 24, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
                 }
             }
@@ -133,6 +135,8 @@ struct ExerciseRowView: View {
             }
         }
         .padding(.vertical, 6)
+        // Without this a List row fires every button in it on a single tap.
+        .buttonStyle(.borderless)
         .onAppear {
             setsText = "\(exercise.sets)"
             repsText = exercise.repsTarget
