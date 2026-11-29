@@ -10,6 +10,8 @@ struct ExerciseScreen: View {
     private var targetDuration: Int { exercise?.exercise.durationSecs ?? 30 }
     private var exerciseName: String { exercise?.exercise.name ?? "" }
     private var isDumbbell: Bool { ["Hammercurls", "Sidolyft"].contains(exerciseName) }
+    private var photoURLs: [URL] { exercise?.exercise.libraryImageURLs ?? [] }
+    @State private var showPhotos = false
     private var isAlternating: Bool { ["Utfallssteg", "Dead Bug"].contains(exerciseName) }
 
     var body: some View {
@@ -53,17 +55,25 @@ struct ExerciseScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
 
-                if let urls = exercise?.exercise.libraryImageURLs, !urls.isEmpty {
-                    ExerciseImageView(urls: urls)
-                        .padding(.horizontal, 32)
-                }
-
                 // Exercise name
                 Text(exerciseName.uppercased())
                     .font(.mono(size: 24, weight: .bold))
                     .foregroundStyle(Theme.fgPrimary)
                     .multilineTextAlignment(.center)
                     .tracking(1)
+
+                // Photos are opt-in: a discreet link opens them in a sheet
+                if !photoURLs.isEmpty {
+                    Button {
+                        showPhotos = true
+                    } label: {
+                        Text("VISA ÖVNING")
+                            .font(.mono(size: 11, weight: .medium))
+                            .tracking(1)
+                            .foregroundStyle(Theme.fgMuted)
+                    }
+                    .padding(.top, -12)
+                }
 
                 // Hints
                 if isDumbbell {
@@ -111,6 +121,32 @@ struct ExerciseScreen: View {
             .padding()
             .opacity(vm.showTimerFlash ? 0.3 : 1.0)
             .animation(.easeInOut(duration: 0.2), value: vm.showTimerFlash)
+        }
+        .sheet(isPresented: $showPhotos) {
+            ZStack {
+                Theme.bgPrimary.ignoresSafeArea()
+                VStack(spacing: 20) {
+                    Text(exerciseName.uppercased())
+                        .font(.mono(size: 14, weight: .bold))
+                        .tracking(1)
+                        .foregroundStyle(Theme.fgPrimary)
+                        .multilineTextAlignment(.center)
+
+                    ExerciseImageView(urls: photoURLs, height: 220)
+
+                    Button {
+                        showPhotos = false
+                    } label: {
+                        Text("STÄNG")
+                            .font(.mono(size: 12, weight: .medium))
+                            .tracking(1)
+                            .foregroundStyle(Theme.fgMuted)
+                    }
+                }
+                .padding(24)
+            }
+            .presentationDetents([.medium])
+            .preferredColorScheme(.dark)
         }
     }
 }

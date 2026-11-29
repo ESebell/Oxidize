@@ -37,8 +37,15 @@ struct ExerciseImageView: View {
 }
 
 extension Exercise {
-    /// Photos from the bundled database, matched by name (also works for older routines).
+    /// Photos from the bundled database. Exercises added from it carry their own photo link;
+    /// older routines are matched by name.
     var libraryImageURLs: [URL] {
-        ExerciseLibrary.find(name: name)?.imageURLs ?? []
+        let prefix = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/"
+        if let imageUrl, imageUrl.hasPrefix(prefix), imageUrl.hasSuffix("/0.jpg"),
+           let first = URL(string: imageUrl),
+           let second = URL(string: imageUrl.dropLast(6) + "/1.jpg") {
+            return [first, second]
+        }
+        return ExerciseLibrary.bestMatch(name: name)?.imageURLs ?? []
     }
 }
