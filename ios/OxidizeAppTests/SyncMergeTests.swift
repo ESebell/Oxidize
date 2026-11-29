@@ -139,4 +139,25 @@ final class ExerciseLibraryTests: XCTestCase {
         XCTAssertTrue(Exercise(name: "Utfallssteg").countsBothSides)
         XCTAssertFalse(Exercise(name: "Bench Press").countsBothSides)
     }
+
+    @MainActor
+    func testSupersetLinkingSurvivesStaleIndices() {
+        let vm = RoutineBuilderViewModel()
+        let a = Exercise.fromLibrary(ExerciseLibrary.find(name: "Deadlift")!, sets: 3, reps: "5")
+        let b = Exercise.fromLibrary(ExerciseLibrary.find(name: "Bench Press")!, sets: 3, reps: "5")
+        vm.passes = [Pass(name: "Pass A", description: "", exercises: [a, b], finishers: [])]
+
+        vm.linkSuperset(exerciseIdx: 0, partnerIdx: 1)
+        XCTAssertEqual(vm.passes[0].exercises[0].supersetWith, "Bench Press")
+        XCTAssertEqual(vm.passes[0].exercises[1].supersetWith, "Deadlift")
+
+        vm.removeExercise(passIdx: 0, exerciseIdx: 1, isFinisher: false)
+        XCTAssertFalse(vm.passes[0].exercises[0].isSuperset)
+
+        // Indices left over from a row that no longer exists must not crash.
+        vm.linkSuperset(exerciseIdx: 0, partnerIdx: 1)
+        vm.unlinkSuperset(exerciseIdx: 5)
+        vm.removeExercise(passIdx: 0, exerciseIdx: 5, isFinisher: false)
+        XCTAssertEqual(vm.passes[0].exercises.count, 1)
+    }
 }
