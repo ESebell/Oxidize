@@ -82,9 +82,18 @@ enum RoutineAIService {
                 options: FunctionInvokeOptions(body: RoutineRequest(prompt: prompt))
             )
             return response.text
+        } catch let FunctionsError.httpError(code, data) {
+            // Show the server's own explanation instead of a generic text.
+            struct ServerError: Decodable { let error: String; let detail: String? }
+            let server = try? JSONDecoder().decode(ServerError.self, from: data)
+            let reason = [server?.error, server?.detail].compactMap { $0 }.joined(separator: " – ")
+            print("[RoutineAI] HTTP \(code): \(reason)")
+            throw OxidizeError.networkError(reason.isEmpty ? "AI-tjänsten svarade med fel \(code)" : "\(reason) (\(code))")
+        } catch let error as URLError where error.code == .timedOut {
+            throw OxidizeError.networkError("AI:n tog för lång tid på sig. Försök igen.")
         } catch {
             print("[RoutineAI] request failed: \(error)")
-            throw OxidizeError.networkError("AI-tjänsten kunde inte nås. Försök igen om en stund.")
+            throw OxidizeError.networkError("AI-tjänsten kunde inte nås: \(error.localizedDescription)")
         }
     }
 
