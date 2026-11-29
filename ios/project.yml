@@ -49,8 +49,8 @@ targets:
           - CFBundleURLSchemes:
               - oxidize
         CFBundleDisplayName: Oxidize
-        NSHealthShareUsageDescription: "Oxidize använder din kroppsvikt från Hälsa för att beräkna relativ styrka och spåra viktförändringar över tid."
-        NSHealthUpdateUsageDescription: "Oxidize sparar genomförda styrketräningspass och kroppsviktsmätningar till Hälsa så att all din hälsodata samlas på ett ställe."
+        NSHealthShareUsageDescription: "Oxidize läser din kroppsvikt från Hälsa för att beräkna relativ styrka, och läser dina pass och din ansträngning för att kunna koppla ihop dem."
+        NSHealthUpdateUsageDescription: "Oxidize sparar genomförda styrketräningspass med upplevd ansträngning samt kroppsviktsmätningar till Hälsa, så att passen räknas i din träningsbelastning."
     entitlements:
       path: OxidizeApp/OxidizeApp.entitlements
       properties:
@@ -61,3 +61,24 @@ targets:
     dependencies:
       - package: Supabase
         product: Supabase
+
+  OxidizeAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [OxidizeAppTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_TEAM: "3SX65B95ZS"
+        SWIFT_STRICT_CONCURRENCY: complete
+    dependencies:
+      - target: OxidizeApp
+
+schemes:
+  OxidizeApp:
+    build:
+      targets:
+        OxidizeApp: all
+    test:
+      targets:
+        - OxidizeAppTests

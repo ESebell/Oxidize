@@ -16,16 +16,46 @@ final class HealthKitService: Sendable {
 
     // MARK: - Authorization
 
+    /// Share and read sets are requested together in ONE call. On iOS 27 a separate
+    /// share-only request reset read access for the workout and effort types.
+    private var shareTypes: Set<HKSampleType> {
+        var types: Set<HKSampleType> = [bodyMassType, activeEnergyType, workoutType]
+        if #available(iOS 18.0, *) {
+            types.insert(HKQuantityType(.workoutEffortScore))
+        }
+        return types
+    }
+
+    private var readTypes: Set<HKObjectType> {
+        var types: Set<HKObjectType> = [bodyMassType, workoutType]
+        if #available(iOS 18.0, *) {
+            types.insert(HKQuantityType(.workoutEffortScore))
+        }
+        return types
+    }
+
     func requestAuthorization() async {
         guard isAvailable else { return }
 
-        let readTypes: Set<HKObjectType> = [bodyMassType]
-        let writeTypes: Set<HKSampleType> = [bodyMassType, activeEnergyType, workoutType]
-
         do {
-            try await store.requestAuthorization(toShare: writeTypes, read: readTypes)
+            try await store.requestAuthorization(toShare: shareTypes, read: readTypes)
         } catch {
             print("[HealthKit] Authorization failed: \(error)")
+        }
+    }
+
+    /// Shows the permission sheet only when some type has not been asked for yet
+    /// (first launch, or after an update that adds a type).
+    func requestAuthorizationIfNeeded() async {
+        guard isAvailable else { return }
+
+        do {
+            let status = try await store.statusForAuthorizationRequest(toShare: shareTypes, read: readTypes)
+            if status == .shouldRequest {
+                await requestAuthorization()
+            }
+        } catch {
+            print("[HealthKit] Authorization status failed: \(error)")
         }
     }
 
@@ -115,12 +145,9 @@ final class HealthKitService: Sendable {
     ) async {
         guard isAvailable else { return }
 
-        var metadata: [String: Any] = [
+        let metadata: [String: Any] = [
             HKMetadataKeyWorkoutBrandName: "Oxidize"
         ]
-        if let rpe {
-            metadata["HKMetadataKeyWorkoutEffortScore"] = rpe
-        }
 
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
@@ -140,9 +167,32 @@ final class HealthKitService: Sendable {
 
             try await builder.endCollection(at: end)
             try await builder.addMetadata(metadata)
-            try await builder.finishWorkout()
+            let workout = try await builder.finishWorkout()
+
+            if let workout, let rpe {
+                await saveEffort(rpe, for: workout, start: start, end: end)
+            }
         } catch {
             print("[HealthKit] Save workout failed: \(error)")
+        }
+    }
+
+    /// Relates an effort score (1–10) to the workout. Without it the workout
+    /// does not count towards training load on Apple Watch.
+    private func saveEffort(_ rpe: Int, for workout: HKWorkout, start: Date, end: Date) async {
+        guard #available(iOS 18.0, *) else { return }
+
+        let sample = HKQuantitySample(
+            type: HKQuantityType(.workoutEffortScore),
+            quantity: HKQuantity(unit: .appleEffortScore(), doubleValue: Double(min(max(rpe, 1), 10))),
+            start: start,
+            end: end
+        )
+
+        do {
+            try await store.relateWorkoutEffortSample(sample, with: workout, activity: nil)
+        } catch {
+            print("[HealthKit] Save effort failed: \(error)")
         }
     }
 }

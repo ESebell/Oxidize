@@ -110,12 +110,12 @@ struct FinishScreen: View {
                 Spacer(minLength: 40)
             }
         }
-        .alert("Kunde inte spara till molnet", isPresented: $vm.showSyncWarning) {
-            Button("Jag förstår") {
+        .alert("Sparat på telefonen", isPresented: $vm.showSyncWarning) {
+            Button("OK") {
                 path.removeLast()
             }
         } message: {
-            Text("Passet är sparat lokalt men kunde inte synkas till Supabase efter 3 försök. Stäng inte appen förrän den har synkat.")
+            Text("Passet kunde inte laddas upp just nu. Det ligger kvar i kö och laddas upp automatiskt nästa gång appen har kontakt med servern.")
         }
     }
 

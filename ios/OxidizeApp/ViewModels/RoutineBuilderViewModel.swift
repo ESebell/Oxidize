@@ -199,7 +199,7 @@ final class RoutineBuilderViewModel {
         let bw = db.bodyweight
 
         do {
-            let (name, focus, generatedPasses) = try await GeminiService.generateRoutine(
+            let (name, focus, generatedPasses) = try await RoutineAIService.generateRoutine(
                 passCount: aiPassCount,
                 goal: aiFocus,
                 description: aiDescription,
@@ -212,7 +212,7 @@ final class RoutineBuilderViewModel {
                 bodyweight: bw
             )
 
-            // Enrich with Wger data (overrides Gemini if match found, keeps Gemini data otherwise)
+            // Enrich with Wger data (overrides AI data if match found, keeps it otherwise)
             var enrichedPasses = generatedPasses
             for pi in enrichedPasses.indices {
                 for ei in enrichedPasses[pi].exercises.indices {

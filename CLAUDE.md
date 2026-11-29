@@ -139,14 +139,15 @@ SwiftUI + MVVM med `@Observable` ViewModels. XcodeGen (`project.yml`) genererar 
 Supabase (källa)  →  UserDefaults/JSON (cache)  →  @Observable ViewModels (UI)
 ```
 
-- Sync är **pull-only**: molndata ersätter lokal cache vid appstart
-- Sessioner pushas direkt till Supabase vid workout-save (fire-and-forget)
-- Ingen PUSH-fas i sync (undviker att raderade sessioner återuppstår)
+- Pass sparas lokalt och läggs i en uppladdningskö (`oxidize_pending_sessions`) innan uppladdning; kön töms först när molnet bekräftat
+- Sync: köade pass laddas upp, sedan ersätter molndata lokal cache. Misslyckas hämtningen behålls lokal data orörd
+- Tokens ligger i SDK:ns Keychain-lagring; REST-anrop hämtar färsk token via `client.auth.session`
+- Tester: `OxidizeAppTests` (kör med `xcodebuild ... test`)
 
 ### Integrationer
 
-- **HealthKit**: Läser/skriver kroppsvikt, registrerar pass som `.traditionalStrengthTraining` med kalorier och RPE (1-5)
-- **Gemini AI**: Rutingenerator via `app_config`-tabell i Supabase (API-nyckel)
+- **HealthKit**: Läser/skriver kroppsvikt, registrerar pass som `.traditionalStrengthTraining` med kalorier. Ansträngning (1–10) skrivs som `.workoutEffortScore` via `relateWorkoutEffortSample`; läs+skriv begärs i ETT `requestAuthorization`-anrop
+- **AI-rutingenerator**: Edge Function `generate-routine` (Claude, nyckel som secret `ANTHROPIC_API_KEY`) — ingen AI-nyckel i klienten
 - **Wger API**: Övningssök i rutinbyggaren
 - **Haptics**: UIImpactFeedbackGenerator för knapptryck
 
@@ -179,12 +180,12 @@ Supabase (källa)  →  UserDefaults/JSON (cache)  →  @Observable ViewModels (
 - `routines` - Sparade träningsrutiner (passes som JSONB)
 - `app_config` - Konfigurationsvärden (t.ex. `gemini_api_key`)
 
-Alla tabeller har RLS-policies som filtrerar på `user_id`.
+Alla tabeller ska ha RLS-policies som filtrerar på `user_id`. Schemaändringar ligger i `supabase/migrations/` (se `supabase/README.md`).
 
 ### Tech Stack
 
 - **Backend:** Supabase PostgreSQL + Auth + RLS
-- **AI:** Google Gemini 2.5 Flash (rutin-generator)
+- **AI:** Claude via Supabase Edge Function (rutin-generator)
 - **Web:** Rust + Leptos 0.6 (CSR) → WASM, GitHub Pages
 - **iOS:** SwiftUI + MVVM + XcodeGen, HealthKit
 - **UI-språk:** Svenska

@@ -35,12 +35,31 @@ struct Session: Codable, Identifiable, Hashable {
     var durationSecs: Int64
     var exercises: [ExerciseRecord]
     var totalVolume: Double
+    /// Perceived effort 1–10, nil when the user did not rate the workout.
+    var rpe: Int?
 
     enum CodingKeys: String, CodingKey {
-        case id, routine, timestamp, exercises
+        case id, routine, timestamp, exercises, rpe
         case durationSecs = "duration_secs"
         case totalVolume = "total_volume"
     }
+
+    init(id: String, routine: String, timestamp: Int64, durationSecs: Int64,
+         exercises: [ExerciseRecord], totalVolume: Double, rpe: Int? = nil) {
+        self.id = id
+        self.routine = routine
+        self.timestamp = timestamp
+        self.durationSecs = durationSecs
+        self.exercises = exercises
+        self.totalVolume = totalVolume
+        self.rpe = rpe
+    }
+}
+
+/// A finished workout waiting to be confirmed by the cloud. Kept until upload succeeds.
+struct PendingSession: Codable, Hashable {
+    var userId: String
+    var session: Session
 }
 
 struct TotalStats {
