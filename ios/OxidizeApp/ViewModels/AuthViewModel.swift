@@ -16,16 +16,24 @@ final class AuthViewModel {
     private var currentNonce: String?
 
     func checkSession() async {
-        if let session = StorageService.shared.loadAuthSession() {
-            currentSession = session
-            isAuthenticated = true
-            await SupabaseService.shared.checkAndRefreshSession()
-            // Re-check in case session was expired
-            if StorageService.shared.loadAuthSession() == nil {
-                isAuthenticated = false
-                currentSession = nil
-            }
+        guard let stored = StorageService.shared.loadAuthSession() else { return }
+
+        // The SDK keeps the tokens in the Keychain and refreshes them itself.
+        // No session there means the user really has to log in again.
+        guard SupabaseService.shared.hasStoredSession() else {
+            StorageService.shared.clearAuthSession()
+            return
         }
+
+        // Older versions stored the tokens in UserDefaults too; rewrite without them.
+        var session = stored
+        session.accessToken = ""
+        session.refreshToken = nil
+        session.user.id = session.user.id.lowercased()
+        StorageService.shared.saveAuthSession(session)
+
+        currentSession = session
+        isAuthenticated = true
     }
 
     func login() async {
@@ -43,7 +51,7 @@ final class AuthViewModel {
             isAuthenticated = true
             password = ""
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = Self.message(for: error)
         }
 
         isLoading = false
@@ -73,7 +81,7 @@ final class AuthViewModel {
             password = ""
             confirmPassword = ""
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = Self.message(for: error)
         }
 
         isLoading = false
@@ -95,7 +103,7 @@ final class AuthViewModel {
             )
             resetSent = true
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = Self.message(for: error)
         }
 
         isLoading = false
@@ -109,14 +117,7 @@ final class AuthViewModel {
 
         do {
             let session = try await SupabaseService.shared.client.auth.session(from: url)
-            currentSession = AuthSession(
-                accessToken: session.accessToken,
-                refreshToken: session.refreshToken,
-                user: AuthUser(
-                    id: session.user.id.uuidString,
-                    email: session.user.email ?? ""
-                )
-            )
+            currentSession = SupabaseService.shared.authSessionFromSupabase(session)
             StorageService.shared.saveAuthSession(currentSession!)
             isAuthenticated = true
             showResetPasswordView = true
@@ -150,7 +151,7 @@ final class AuthViewModel {
             confirmNewPassword = ""
             showResetPasswordView = false
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = Self.message(for: error)
         }
 
         isLoading = false
@@ -206,16 +207,44 @@ final class AuthViewModel {
                 currentSession = session
                 isAuthenticated = true
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = Self.message(for: error)
             }
 
             isLoading = false
 
         case .failure(let error):
             if (error as NSError).code != ASAuthorizationError.canceled.rawValue {
-                errorMessage = error.localizedDescription
+                errorMessage = Self.message(for: error)
             }
         }
+    }
+
+    /// Swedish text for the errors users actually run into.
+    static func message(for error: Error) -> String {
+        if let oxidizeError = error as? OxidizeError {
+            return oxidizeError.localizedDescription
+        }
+        if error is URLError {
+            return "Ingen kontakt med servern. Kontrollera uppkopplingen och försök igen."
+        }
+        let text = error.localizedDescription.lowercased()
+        if text.contains("invalid login credentials") {
+            return "Fel e-post eller lösenord"
+        }
+        if text.contains("email not confirmed") {
+            return "E-postadressen är inte bekräftad ännu"
+        }
+        if text.contains("already registered") || text.contains("already been registered") {
+            return "Det finns redan ett konto med den e-postadressen"
+        }
+        if text.contains("rate limit") || text.contains("too many") {
+            return "För många försök. Vänta en stund och försök igen."
+        }
+        if text.contains("offline") || text.contains("timed out") || text.contains("network")
+            || text.contains("could not connect") || text.contains("503") || text.contains("540") {
+            return "Servern svarar inte just nu. Försök igen om en stund."
+        }
+        return "Något gick fel: \(error.localizedDescription)"
     }
 
     private func randomNonceString(length: Int = 32) -> String {

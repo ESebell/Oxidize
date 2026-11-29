@@ -250,43 +250,38 @@ final class WorkoutViewModel {
     }
 
     func saveWorkout() async {
+        guard !isSaving else { return }
         isSaving = true
-        StorageService.shared.clearSyncFailed()
 
         let records: [ExerciseRecord] = exercises
             .filter { !$0.setsCompleted.isEmpty }
             .map { ExerciseRecord(name: $0.exercise.name, sets: $0.setsCompleted, primaryMuscles: $0.exercise.primaryMuscles, secondaryMuscles: $0.exercise.secondaryMuscles) }
 
-        // Save session and push to cloud (awaited)
-        await StorageService.shared.saveSession(
-            routineName: routineName,
-            exercises: records,
-            durationSecs: elapsed
-        )
-
-        // Check if sync failed
-        if StorageService.shared.getSyncFailedSession() != nil {
-            isSaving = false
-            showSyncWarning = true
-            return
-        }
-
-        // Save to HealthKit
         let startDate = Date(timeIntervalSince1970: TimeInterval(startTime))
         let endDate = Date()
         let cal = Double(finishStats.calories)
-        let rpe = selectedRPE
-        let name = routineName
+
+        // Saved locally and queued first; the upload is retried at next sync if it fails.
+        let result = await StorageService.shared.saveSession(
+            routineName: routineName,
+            exercises: records,
+            durationSecs: elapsed,
+            rpe: selectedRPE
+        )
+
+        // Apple Health is independent of the cloud: always record the workout.
         await HealthKitService.shared.saveWorkout(
-            name: name,
+            name: routineName,
             start: startDate,
             end: endDate,
             calories: cal,
-            rpe: rpe
+            rpe: selectedRPE
         )
 
+        StorageService.shared.clearPausedWorkout()
         isSaving = false
         cleanup()
+        showSyncWarning = !result.uploaded
     }
 
     // MARK: - Computed

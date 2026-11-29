@@ -128,35 +128,29 @@ final class StorageService {
         }
     }
 
-    // MARK: - Last Activity (inactivity timeout)
+    // MARK: - Pending sessions (upload queue)
 
-    func updateLastActivity() {
-        defaults.set(currentTimestamp(), forKey: StorageKeys.lastActivity)
+    func loadPendingSessions() -> [PendingSession] {
+        guard let data = defaults.data(forKey: StorageKeys.pendingSessions),
+              let pending = try? JSONDecoder().decode([PendingSession].self, from: data)
+        else { return [] }
+        return pending
     }
 
-    func clearLastActivity() {
-        defaults.removeObject(forKey: StorageKeys.lastActivity)
+    func addPendingSession(_ session: Session, userId: String) {
+        var pending = loadPendingSessions().filter { $0.session.id != session.id }
+        pending.append(PendingSession(userId: userId, session: session))
+        savePendingSessions(pending)
     }
 
-    func isSessionExpired() -> Bool {
-        guard loadAuthSession() != nil else { return false }
-        let lastActivity = Int64(defaults.integer(forKey: StorageKeys.lastActivity))
-        if lastActivity == 0 { return false }
-        return (currentTimestamp() - lastActivity) > SupabaseConfig.inactivityTimeoutSecs
+    func removePendingSession(id: String) {
+        savePendingSessions(loadPendingSessions().filter { $0.session.id != id })
     }
 
-    // MARK: - Sync Failed
-
-    func setSyncFailed(_ sessionId: String) {
-        defaults.set(sessionId, forKey: StorageKeys.syncFailed)
-    }
-
-    func getSyncFailedSession() -> String? {
-        defaults.string(forKey: StorageKeys.syncFailed)
-    }
-
-    func clearSyncFailed() {
-        defaults.removeObject(forKey: StorageKeys.syncFailed)
+    private func savePendingSessions(_ pending: [PendingSession]) {
+        if let data = try? JSONEncoder().encode(pending) {
+            defaults.set(data, forKey: StorageKeys.pendingSessions)
+        }
     }
 
     // MARK: - Workout helpers
@@ -198,7 +192,11 @@ final class StorageService {
         return WorkoutData(routine: routine, exercises: exercises)
     }
 
-    func saveSession(routineName: String, exercises: [ExerciseRecord], durationSecs: Int64) async {
+    /// Saves locally and queues the session before attempting upload, so a failed upload
+    /// can never lose it. Returns the session and whether the cloud confirmed it.
+    func saveSession(
+        routineName: String, exercises: [ExerciseRecord], durationSecs: Int64, rpe: Int?
+    ) async -> (session: Session, uploaded: Bool) {
         var db = loadData()
 
         let totalVolume = exercises.flatMap(\.sets).reduce(0.0) { $0 + $1.weight * Double($1.reps) }
@@ -209,23 +207,28 @@ final class StorageService {
             timestamp: currentTimestamp(),
             durationSecs: durationSecs,
             exercises: exercises,
-            totalVolume: totalVolume
+            totalVolume: totalVolume,
+            rpe: rpe
         )
 
-        // Save locally immediately
         db.addSession(session)
         saveData(db)
+        if let userId = SupabaseService.shared.currentUserId {
+            addPendingSession(session, userId: userId)
+        }
 
-        // Push to cloud and wait for completion
-        for ex in session.exercises {
-            if let lastSet = ex.sets.last {
-                await SupabaseService.shared.saveWeightToCloud(
-                    exerciseName: ex.name, weight: lastSet.weight, reps: lastSet.reps
-                )
+        let uploaded = await SupabaseService.shared.saveSessionToCloud(session)
+        if uploaded {
+            removePendingSession(id: session.id)
+            for ex in session.exercises {
+                if let lastSet = ex.sets.last {
+                    await SupabaseService.shared.saveWeightToCloud(
+                        exerciseName: ex.name, weight: lastSet.weight, reps: lastSet.reps
+                    )
+                }
             }
         }
-        updateLastActivity()
-        await SupabaseService.shared.saveSessionToCloud(session)
+        return (session, uploaded)
     }
 
 }

@@ -19,9 +19,12 @@ final class SupabaseService {
 
     func signUp(email: String, password: String) async throws -> AuthSession {
         let response = try await client.auth.signUp(email: email, password: password)
-        let session = authSessionFromSupabase(response.session)
+        guard let supabaseSession = response.session else {
+            // E-postbekräftelse är påslagen: kontot finns men ingen session ännu.
+            throw OxidizeError.networkError("Kontot är skapat. Bekräfta din e-post och logga sedan in.")
+        }
+        let session = authSessionFromSupabase(supabaseSession)
         StorageService.shared.saveAuthSession(session)
-        StorageService.shared.updateLastActivity()
         return session
     }
 
@@ -29,7 +32,6 @@ final class SupabaseService {
         let response = try await client.auth.signIn(email: email, password: password)
         let session = authSessionFromSupabase(response)
         StorageService.shared.saveAuthSession(session)
-        StorageService.shared.updateLastActivity()
         return session
     }
 
@@ -39,90 +41,54 @@ final class SupabaseService {
         )
         let authSession = authSessionFromSupabase(session)
         StorageService.shared.saveAuthSession(authSession)
-        StorageService.shared.updateLastActivity()
         return authSession
     }
 
     func signOut() async {
         try? await client.auth.signOut()
         StorageService.shared.clearAuthSession()
-        StorageService.shared.clearLastActivity()
     }
 
     func deleteAccount() async throws {
         try await client.rpc("delete_user").execute()
+        try? await client.auth.signOut(scope: .local)
         StorageService.shared.clearAuthSession()
-        StorageService.shared.clearLastActivity()
     }
 
-    func refreshSession() async throws {
-        let response = try await client.auth.refreshSession()
-        let session = authSessionFromSupabase(response)
-        StorageService.shared.saveAuthSession(session)
-    }
-
-    func checkAndRefreshSession() async {
-        guard StorageService.shared.loadAuthSession() != nil else { return }
-
-        if StorageService.shared.isSessionExpired() {
-            print("Session expired due to inactivity (4h), signing out")
-            await signOut()
-            return
-        }
-
-        StorageService.shared.updateLastActivity()
-
-        do {
-            try await refreshSession()
-        } catch {
-            print("Token refresh failed: \(error)")
-        }
+    /// Returns false only when the SDK has no stored session at all (the user must log in again).
+    /// Network failures keep the user logged in; requests are retried later.
+    func hasStoredSession() -> Bool {
+        client.auth.currentSession != nil
     }
 
     var currentUserId: String? {
-        StorageService.shared.loadAuthSession()?.user.id
+        StorageService.shared.loadAuthSession()?.user.id.lowercased()
     }
 
-    private func authSessionFromSupabase(_ session: Supabase.Session?) -> AuthSession {
-        guard let session else {
-            return AuthSession(accessToken: "", refreshToken: nil, user: AuthUser(id: "", email: ""))
-        }
-        let displayName = StorageService.shared.loadDisplayName()
-        return AuthSession(
-            accessToken: session.accessToken,
-            refreshToken: session.refreshToken,
+    /// Tokens stay in the SDK's Keychain storage; only user info is cached in UserDefaults.
+    func authSessionFromSupabase(_ session: Supabase.Session) -> AuthSession {
+        AuthSession(
+            accessToken: "",
+            refreshToken: nil,
             user: AuthUser(
-                id: session.user.id.uuidString,
+                id: session.user.id.uuidString.lowercased(),
                 email: session.user.email ?? "",
-                displayName: displayName
-            )
-        )
-    }
-
-    private func authSessionFromSupabase(_ session: Supabase.Session) -> AuthSession {
-        let displayName = StorageService.shared.loadDisplayName()
-        return AuthSession(
-            accessToken: session.accessToken,
-            refreshToken: session.refreshToken,
-            user: AuthUser(
-                id: session.user.id.uuidString,
-                email: session.user.email ?? "",
-                displayName: displayName
+                displayName: StorageService.shared.loadDisplayName()
             )
         )
     }
 
     // MARK: - Headers helper for REST calls
 
-    private func authHeaders() -> [String: String] {
+    /// Uses the SDK session, which refreshes the access token when it is about to expire.
+    /// The old code used a token cached at launch, which expired after an hour.
+    private func authHeaders() async -> [String: String] {
         var headers = [
             "apikey": SupabaseConfig.anonKey,
             "Content-Type": "application/json"
         ]
-        if let session = StorageService.shared.loadAuthSession() {
-            headers["Authorization"] = "Bearer \(session.accessToken)"
-        } else {
-            headers["Authorization"] = "Bearer \(SupabaseConfig.anonKey)"
+        if let token = try? await client.auth.session.accessToken {
+            headers["Authorization"] = "Bearer \(token)"
         }
         return headers
     }
@@ -147,19 +113,28 @@ final class SupabaseService {
     }
 
     func upsertSession(_ session: Session) async throws {
+        do {
+            try await upsertSession(session, includeRPE: true)
+        } catch OxidizeError.httpError(400) where session.rpe != nil {
+            // The rpe column may not exist yet (migration not run). Never lose a workout over it.
+            try await upsertSession(session, includeRPE: false)
+        }
+    }
+
+    private func upsertSession(_ session: Session, includeRPE: Bool) async throws {
         guard let userId = currentUserId else { throw OxidizeError.notLoggedIn }
 
         let exercisesJson = try JSONEncoder().encode(session.exercises)
 
         var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/sessions")!)
         request.httpMethod = "POST"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             request.setValue(value, forHTTPHeaderField: key)
         }
         request.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
 
         // Build JSON manually to keep exercises as raw JSON
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "id": session.id,
             "routine": session.routine,
             "timestamp": session.timestamp,
@@ -168,8 +143,11 @@ final class SupabaseService {
             "exercises": try JSONSerialization.jsonObject(with: exercisesJson),
             "user_id": userId
         ]
+        if includeRPE, let rpe = session.rpe {
+            body["rpe"] = rpe
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 5
+        request.timeoutInterval = 10
 
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
@@ -178,25 +156,23 @@ final class SupabaseService {
         }
     }
 
-    func saveSessionToCloud(_ session: Session) async {
-        guard currentUserId != nil else { return }
+    /// Returns true when the session is confirmed stored in the cloud.
+    @discardableResult
+    func saveSessionToCloud(_ session: Session, attempts: Int = 3) async -> Bool {
+        guard currentUserId != nil else { return false }
 
-        for attempt in 1...3 {
+        for attempt in 1...attempts {
             do {
                 try await upsertSession(session)
-                print("Session \(session.id) saved to cloud")
-                StorageService.shared.clearSyncFailed()
-                return
+                return true
             } catch {
-                print("Attempt \(attempt) failed: \(error)")
-                if attempt < 3 {
+                print("Session \(session.id) upload attempt \(attempt) failed: \(error)")
+                if attempt < attempts {
                     try? await Task.sleep(for: .seconds(attempt))
                 }
             }
         }
-
-        print("Session \(session.id) save FAILED after 3 retries")
-        StorageService.shared.setSyncFailed(session.id)
+        return false
     }
 
     func fetchSessions() async throws -> [Session] {
@@ -204,7 +180,7 @@ final class SupabaseService {
 
         var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/sessions?select=*&user_id=eq.\(userId)")!)
         request.httpMethod = "GET"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
@@ -232,7 +208,8 @@ final class SupabaseService {
                 timestamp: timestamp,
                 durationSecs: durationSecs,
                 exercises: exercises,
-                totalVolume: totalVolume
+                totalVolume: totalVolume,
+                rpe: row["rpe"] as? Int
             )
         }
     }
@@ -258,7 +235,7 @@ final class SupabaseService {
         do {
             var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/last_weights")!)
             request.httpMethod = "POST"
-            for (key, value) in authHeaders() {
+            for (key, value) in await authHeaders() {
                 request.setValue(value, forHTTPHeaderField: key)
             }
             request.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
@@ -282,11 +259,14 @@ final class SupabaseService {
 
         var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/last_weights?select=*&user_id=eq.\(userId)")!)
         request.httpMethod = "GET"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            throw OxidizeError.httpError((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
         let rows = try JSONDecoder().decode([LastWeightRow].self, from: data)
 
         var map: [String: LastExerciseData] = [:]
@@ -324,13 +304,12 @@ final class SupabaseService {
 
     func saveBodyweightToCloud(_ weight: Double) async {
         guard let userId = currentUserId else { return }
-        StorageService.shared.updateLastActivity()
 
         do {
             // 1. Save to bodyweight history table
             var historyRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/bodyweight")!)
             historyRequest.httpMethod = "POST"
-            for (key, value) in authHeaders() {
+            for (key, value) in await authHeaders() {
                 historyRequest.setValue(value, forHTTPHeaderField: key)
             }
             let historyBody: [String: Any] = [
@@ -344,7 +323,7 @@ final class SupabaseService {
             // 2. Save to user_settings for current weight
             var settingsRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/user_settings")!)
             settingsRequest.httpMethod = "POST"
-            for (key, value) in authHeaders() {
+            for (key, value) in await authHeaders() {
                 settingsRequest.setValue(value, forHTTPHeaderField: key)
             }
             settingsRequest.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
@@ -365,7 +344,7 @@ final class SupabaseService {
         // 1. Fetch current weight from user_settings
         var settingsRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/user_settings?user_id=eq.\(userId)&select=user_id,bodyweight")!)
         settingsRequest.httpMethod = "GET"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             settingsRequest.setValue(value, forHTTPHeaderField: key)
         }
 
@@ -376,7 +355,7 @@ final class SupabaseService {
         // 2. Fetch history
         var historyRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/bodyweight?select=*&user_id=eq.\(userId)&order=timestamp.desc")!)
         historyRequest.httpMethod = "GET"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             historyRequest.setValue(value, forHTTPHeaderField: key)
         }
 
@@ -415,7 +394,7 @@ final class SupabaseService {
 
         var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/routines?user_id=eq.\(userId)&order=created_at.desc")!)
         request.httpMethod = "GET"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
@@ -458,7 +437,7 @@ final class SupabaseService {
 
         var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/routines")!)
         request.httpMethod = "POST"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             request.setValue(value, forHTTPHeaderField: key)
         }
         request.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
@@ -486,7 +465,7 @@ final class SupabaseService {
         // Deactivate all
         var deactivateRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/routines?user_id=eq.\(userId)")!)
         deactivateRequest.httpMethod = "PATCH"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             deactivateRequest.setValue(value, forHTTPHeaderField: key)
         }
         deactivateRequest.httpBody = try JSONSerialization.data(withJSONObject: ["is_active": false])
@@ -495,7 +474,7 @@ final class SupabaseService {
         // Activate selected
         var activateRequest = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/routines?id=eq.\(routineId)&user_id=eq.\(userId)")!)
         activateRequest.httpMethod = "PATCH"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             activateRequest.setValue(value, forHTTPHeaderField: key)
         }
         activateRequest.httpBody = try JSONSerialization.data(withJSONObject: ["is_active": true])
@@ -507,7 +486,7 @@ final class SupabaseService {
 
         var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/routines?id=eq.\(routineId)&user_id=eq.\(userId)")!)
         request.httpMethod = "DELETE"
-        for (key, value) in authHeaders() {
+        for (key, value) in await authHeaders() {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
@@ -521,12 +500,11 @@ final class SupabaseService {
 
     func saveDisplayNameToCloud(_ name: String) async {
         guard let userId = currentUserId else { return }
-        StorageService.shared.updateLastActivity()
 
         do {
             var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/user_settings")!)
             request.httpMethod = "POST"
-            for (key, value) in authHeaders() {
+            for (key, value) in await authHeaders() {
                 request.setValue(value, forHTTPHeaderField: key)
             }
             request.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
@@ -549,7 +527,7 @@ final class SupabaseService {
         do {
             var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/user_settings?user_id=eq.\(userId)&select=user_id,display_name")!)
             request.httpMethod = "GET"
-            for (key, value) in authHeaders() {
+            for (key, value) in await authHeaders() {
                 request.setValue(value, forHTTPHeaderField: key)
             }
 
@@ -557,37 +535,6 @@ final class SupabaseService {
             let rows = try JSONDecoder().decode([UserSettingsRow].self, from: data)
             return rows.first?.displayName
         } catch {
-            return nil
-        }
-    }
-
-    // MARK: - API Key (for Gemini)
-
-    private struct ConfigRow: Codable {
-        var configValue: String
-
-        enum CodingKeys: String, CodingKey {
-            case configValue = "config_value"
-        }
-    }
-
-    func fetchApiKey() async -> String? {
-        do {
-            var request = URLRequest(url: URL(string: "\(SupabaseConfig.url)/rest/v1/app_config?config_key=eq.gemini_api_key&select=config_value")!)
-            request.httpMethod = "GET"
-            for (key, value) in authHeaders() {
-                request.setValue(value, forHTTPHeaderField: key)
-            }
-
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let httpResponse = response as? HTTPURLResponse
-            print("[Gemini] fetchApiKey status: \(httpResponse?.statusCode ?? 0)")
-            print("[Gemini] fetchApiKey body: \(String(data: data, encoding: .utf8) ?? "nil")")
-            let rows = try JSONDecoder().decode([ConfigRow].self, from: data)
-            print("[Gemini] fetchApiKey rows: \(rows.count)")
-            return rows.first?.configValue
-        } catch {
-            print("[Gemini] fetchApiKey error: \(error)")
             return nil
         }
     }

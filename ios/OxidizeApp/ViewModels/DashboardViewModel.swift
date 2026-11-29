@@ -22,11 +22,11 @@ final class DashboardViewModel {
         await SyncService.shared.syncFromCloud()
         syncStatus = StorageService.shared.getSyncStatus()
 
-        // HealthKit authorization + bodyweight sync
-        await HealthKitService.shared.requestAuthorization()
+        // HealthKit: only prompts when a needed type has never been asked for.
+        await HealthKitService.shared.requestAuthorizationIfNeeded()
         if let hkData = await HealthKitService.shared.fetchLatestBodyweight() {
             var db = StorageService.shared.loadData()
-            let localTimestamp = db.bodyweightHistory.last?.timestamp ?? 0
+            let localTimestamp = db.bodyweightHistory.map(\.timestamp).max() ?? 0
             let hkTimestamp = Int64(hkData.date.timeIntervalSince1970)
             if hkTimestamp > localTimestamp {
                 db.setBodyweight(hkData.weight)
