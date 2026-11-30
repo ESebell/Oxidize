@@ -7,7 +7,13 @@ final class SyncService {
 
     private init() {}
 
+    private var isSyncing = false
+
     func syncFromCloud() async {
+        // Launch, pull-to-refresh and return-to-foreground can overlap; one sync at a time.
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
         do {
             try await doSync()
             StorageService.shared.markSyncSuccess()

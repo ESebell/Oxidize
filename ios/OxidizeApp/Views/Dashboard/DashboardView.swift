@@ -4,6 +4,7 @@ struct DashboardView: View {
     @Bindable var authVM: AuthViewModel
     @Binding var path: NavigationPath
     @State private var vm = DashboardViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -167,7 +168,13 @@ struct DashboardView: View {
             await vm.loadData()
         }
         .refreshable {
-            await vm.loadData()
+            // Own task: SwiftUI cancels the refresh task when the view redraws,
+            // which would abort the upload of queued workouts mid-request.
+            await Task { await vm.loadData() }.value
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Back in the foreground (e.g. network is back): upload anything queued.
+            if phase == .active { Task { await vm.loadData() } }
         }
         .alert("Starta nytt pass?", isPresented: $vm.showConfirmDialog) {
             Button("Nej, fortsätt pausat", role: .cancel) {}
