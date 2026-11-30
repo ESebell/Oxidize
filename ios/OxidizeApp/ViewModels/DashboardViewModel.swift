@@ -13,7 +13,13 @@ final class DashboardViewModel {
     var pendingPassName = ""
     var syncStatus = "pending"
 
+    private var isRunning = false
+
     func loadData() async {
+        // Launch, pull-to-refresh and return-to-foreground can overlap.
+        guard !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
         isLoading = true
         syncStatus = "pending"
 
